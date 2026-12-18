@@ -1,0 +1,37 @@
+name: Build and publish piwa-mini
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rebuild Q8_0 from the public checkpoint
+        run: |
+          set -euo pipefail
+          curl -fsSL https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/b6000 | tar -xz -C /tmp
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install transformers==4.53.3 tokenizers==0.21.4 numpy==2.3.5 pyyaml tqdm
+          for f in config.json tokenizer.json tokenizer_config.json model.safetensors; do
+            curl -fsSL --retry 3 "https://huggingface.co/Qwen/Qwen3-0.6B/resolve/main/$f" -o "q/$f"
+          done
+          PYTHONPATH=/tmp/llama.cpp-b6000/gguf-py python trial.py
+          echo '1e7337059cffb6b5499d878a17c0f77b1c91c5f8778e3df72644281b8541c331  piwa-mini.gguf' | sha256sum -c -
+          echo 'baf13afa257c682205049bea6cc2119d6edb1cc211c5d8173a3a66081f1cbed1  downloads/PiwaChat-0.3.apk' | sha256sum -c -
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create model-v0.2 piwa-mini.gguf q/LICENSE NOTICE --title "piwa-mini 0.2" --notes "Qwen3-0.6B fine-tune, Q8_0, Apache-2.0" --latest=false
+          gh release create v0.3 downloads/PiwaChat-0.3.apk --title "Piwa Chat 0.3" --notes "Android 8+, ARM64. Скачайте APK и выберите «Скачать модель»."
