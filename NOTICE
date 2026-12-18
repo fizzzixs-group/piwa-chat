@@ -1,0 +1,4 @@
+Piwa Chat 0.3
+piwa-mini is a modified version of Qwen/Qwen3-0.6B, https://huggingface.co/Qwen/Qwen3-0.6B
+LoRA fine-tuning on original Russian roleplay dialogue and Q8_0 quantization.
+Qwen license included in Qwen-LICENSE. llama.cpp b6000 license included in llama-LICENSE.

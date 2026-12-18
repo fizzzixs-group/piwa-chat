@@ -1,0 +1,13 @@
+*.apk
+*.so
+*.jks
+*.keystore
+*.gguf
+*.idsig
+__pycache__/
+q/*
+!q/LICENSE
+*.pt
+!piwa-mini-1.pt
+bench
+.env
