@@ -1,0 +1,2 @@
+export PYTHONPATH=/tmp/qml:/tmp/ml:/tmp/buildtools:/tmp/llama.cpp-b6000/gguf-py HF_HOME=/tmp/hf TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=2
+export PATH=/tmp/buildtools/bin:$PATH
