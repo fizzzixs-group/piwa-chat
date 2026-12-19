@@ -7,8 +7,24 @@ import javax.net.ssl.HttpsURLConnection;
 
 final class Model {
  static final long SIZE=639446656L;
- static final String HASH="1e7337059cffb6b5499d878a17c0f77b1c91c5f8778e3df72644281b8541c331";
- static final String URL_MODEL="https://github.com/fizzzixs-group/piwa-chat/releases/download/model-v0.2/piwa-mini.gguf";
+ static final String HASH="a3a1ec3d80cc37ac2e4aa7713f5a2f078602e21e945f66d1ccc2bfa79b3b25e6";
+ static final String VERSION="0.6";
+ static final String FILE="piwa-nano-"+VERSION+".gguf";
+ static final String PART=FILE+".part";
+ static boolean obsolete(String n){
+  return n.equals("piwa-mini-02.gguf")||n.equals("piwa-mini-02.gguf.nano")||n.equals("piwa-mini.part")||
+    (!n.equals(FILE)&&!n.equals(PART)&&n.matches("piwa-nano-[0-9]+[.][0-9]+[.]gguf([.]part)?"));
+ }
+ static boolean upgrading(File dir){
+  File[] files=dir.listFiles();
+  if(files!=null)for(File f:files)if(obsolete(f.getName()))return true;
+  return false;
+ }
+ static void cleanPrevious(File dir){
+  File[] files=dir.listFiles();
+  if(files!=null)for(File f:files)if(f.isFile()&&obsolete(f.getName()))f.delete();
+ }
+ static final String URL_MODEL="https://github.com/fizzzixs-group/piwa-chat/releases/download/v"+VERSION+"/"+FILE;
  interface Progress { void update(int percent) throws IOException; }
  static boolean valid(File file) throws IOException {
   if(file.length()!=SIZE)return false;
@@ -30,7 +46,7 @@ final class Model {
   if(!tmp.renameTo(dst))throw new IOException("Ошибка сохранения модели");
  }
  static void download(File dst,Progress progress)throws IOException{
-  File tmp=new File(dst.getParentFile(),"piwa-mini.part");
+  File tmp=new File(dst.getParentFile(),PART);
   long pos=tmp.length();
   if(pos==SIZE){install(tmp,dst,progress);return;}
   if(pos>SIZE)pos=0;

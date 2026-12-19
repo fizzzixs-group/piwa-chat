@@ -26,13 +26,15 @@ class ModelTest {
   }
  }
  public static void main(String[]args)throws Exception{
+  if(!Model.obsolete("piwa-mini-02.gguf")||!Model.obsolete("piwa-mini-02.gguf.nano")||
+     Model.obsolete(Model.FILE)||Model.obsolete("people.json")||Model.obsolete("stories.db")||!Model.obsolete("piwa-nano-0.5.gguf"))throw new AssertionError();
   source=new File(args[0]);
   if(!Model.valid(source))throw new AssertionError();
   URL.setURLStreamHandlerFactory(protocol->new URLStreamHandler(){
    protected URLConnection openConnection(URL u){return new Fixture(u);}
   });
   Path dir=Files.createTempDirectory("model-test");
-  File dst=dir.resolve("model").toFile(),tmp=dir.resolve("piwa-mini.part").toFile();
+  File dst=dir.resolve("model").toFile(),tmp=dir.resolve(Model.PART).toFile();
   try{
    try(RandomAccessFile f=new RandomAccessFile(tmp,"rw")){f.setLength(Model.SIZE-16);}
    try{Model.download(dst,n->{});throw new AssertionError();}

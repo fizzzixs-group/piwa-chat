@@ -9,6 +9,7 @@ import android.widget.*;
 import android.util.AtomicFile;
 import android.net.Uri;
 import org.json.*;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
@@ -55,10 +56,11 @@ public class Main extends Activity {
  }
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  static void put(JSONObject o,String k,Object v){try{o.put(k,v);}catch(Exception e){throw new IllegalStateException(e);}}
- void save(){
+ History history;
+ boolean save(){
   FileOutputStream out=null;
-  try{out=storage.startWrite();out.write(people.toString().getBytes("UTF-8"));storage.finishWrite(out);}
-  catch(Exception e){if(out!=null)storage.failWrite(out);toast("Не удалось сохранить данные");}
+  try{out=storage.startWrite();out.write(people.toString().getBytes("UTF-8"));storage.finishWrite(out);return true;}
+  catch(Exception e){if(out!=null)storage.failWrite(out);toast("Не удалось сохранить данные");return false;}
  }
  public void onCreate(Bundle b){
   super.onCreate(b);
@@ -69,14 +71,18 @@ public class Main extends Activity {
    BufferedReader reader=new BufferedReader(new InputStreamReader(getAssets().open("prompt.txt"),"UTF-8"));
    system=reader.readLine();reader.close();
   }catch(Exception e){toast("Ошибка чтения данных");finish();return;}
-  setup();
+  history=new History(getApplicationContext());
+  worker.execute(()->{
+   try{history.migrate(people);runOnUiThread(()->{if(!isDestroyed()){if(save())setup();else finish();}});}
+   catch(RuntimeException e){runOnUiThread(()->{toast("Не удалось открыть историю");finish();});}
+  });
  }
- File weights(){return new File(getFilesDir(),"piwa-mini-02.gguf");}
+ File weights(){return new File(getFilesDir(),Model.FILE);}
  void setup(){
   page=3;root=line(false);root.setBackgroundColor(bg);pad(root,24,20);setContentView(root);
   add(root,txt("Piwa Chat",30,ink),0);
-  add(root,txt("piwa-mini  •  610 МиБ",18,accent),14);
-  add(root,txt("Скачай модель один раз по Wi-Fi. Дальше можно общаться без сети. Переписка остаётся на телефоне.",16,muted),14);
+  add(root,txt("piwa-nano 0.6  •  610 МиБ",18,accent),14);
+  add(root,txt("Новая версия загружает модель целиком. Рекомендуем Wi-Fi. Дальше можно общаться без сети. Переписка остаётся на телефоне.",16,muted),14);
   ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
   bar.setMax(100);add(root,bar,24);
   TextView info=txt("Модель с GitHub Releases",14,muted);add(root,info,10);
@@ -88,7 +94,7 @@ public class Main extends Activity {
    transfer(null);
   });
   this.bar=bar;this.info=info;this.get=get;this.pick=pick;
-  if(weights().exists())transfer(null);
+  if(weights().exists()||Model.upgrading(getFilesDir()))transfer(null);
  }
  ProgressBar bar;TextView info,get,pick;
  void transfer(Uri source){
@@ -111,17 +117,18 @@ public class Main extends Activity {
        if(in==null)throw new IOException("Не удалось открыть файл");
        byte[] b=new byte[131072];int n;long size=0;
        while((n=in.read(b))!=-1){
-        size+=n;if(size>Model.SIZE)throw new IOException("Выбери piwa-mini.gguf");
+        size+=n;if(size>Model.SIZE)throw new IOException("Выбери "+Model.FILE);
         out.write(b,0,n);progress.update((int)(size*100/Model.SIZE));
        }
       }
       Model.install(tmp,dst,progress);
-      new File(getFilesDir(),"piwa-mini.part").delete();
+      new File(getFilesDir(),Model.PART).delete();
      }finally{tmp.delete();}
     }else if(dst.exists()){
      progress.update(100);
      if(!Model.valid(dst)){dst.delete();throw new IOException("Ошибка проверки. Скачай модель заново.");}
     }else Model.download(dst,progress);
+    Model.cleanPrevious(getFilesDir());
     runOnUiThread(()->{busy=false;if(!isDestroyed())home();});
    }catch(Exception e){
     runOnUiThread(()->{
@@ -154,7 +161,7 @@ public class Main extends Activity {
  void home(){
   screen(0,"Piwa Chat");
   add(feed,txt("Твои персонажи",26,ink),16);
-  add(feed,txt("piwa-mini   •   Локально на устройстве",13,accent),5);
+  add(feed,txt("piwa-nano 0.6   •   Локально на устройстве",13,accent),5);
   if(people.length()==0){
    LinearLayout card=line(false);card.setBackground(box(panel,24));pad(card,21,24);
    add(card,txt("С кем начнём?",23,ink),0);
@@ -184,7 +191,7 @@ public class Main extends Activity {
    String a=name.getText().toString().trim(),b=desc.getText().toString().trim();
    if(a.isEmpty()||b.isEmpty()){toast("Заполни имя и описание");return;}
    JSONObject p=new JSONObject();put(p,"name",a);put(p,"desc",b);put(p,"pic",picture);put(p,"chats",new JSONArray());
-   people.put(p);save();home();
+   people.put(p);if(save())home();else people.remove(people.length()-1);
   }),24);
  }
  protected void onActivityResult(int code,int result,Intent data){
@@ -214,8 +221,8 @@ public class Main extends Activity {
    TextView b=txt(p.optString("name")+"    ＋",18,accent);pad(b,0,12);
    b.setOnClickListener(v->{d.dismiss();newChat(p);});add(l,b,14);
    for(int j=a.length()-1;j>=0;j--){
-    JSONArray m=a.optJSONObject(j).optJSONArray("messages");JSONObject c=a.optJSONObject(j);
-    TextView t=txt(m.length()>0?m.optString(0):"Новый чат",16,ink);t.setMaxLines(2);pad(t,12,12);t.setBackground(box(panel,14));
+    JSONObject c=a.optJSONObject(j);
+    TextView t=txt(history.first(c.optString("id")),16,ink);t.setMaxLines(2);pad(t,12,12);t.setBackground(box(panel,14));
     t.setOnClickListener(v->{d.dismiss();open(p,c);});add(l,t,6);
    }
   }
@@ -224,7 +231,7 @@ public class Main extends Activity {
   d.setCanceledOnTouchOutside(true);d.show();
  }
  void newChat(JSONObject p){
-  JSONObject c=new JSONObject();put(c,"messages",new JSONArray());p.optJSONArray("chats").put(c);save();open(p,c);
+  JSONObject c=new JSONObject();put(c,"id",java.util.UUID.randomUUID().toString());JSONArray chats=p.optJSONArray("chats");chats.put(c);if(save())open(p,c);else chats.remove(chats.length()-1);
  }
  TextView bubble(String s,boolean user){
   LinearLayout row=line(true);row.setGravity(user?Gravity.RIGHT:Gravity.LEFT);
@@ -232,46 +239,194 @@ public class Main extends Activity {
   t.setMaxWidth((int)(getResources().getDisplayMetrics().widthPixels*.8));row.addView(t);add(feed,row,10);return t;
  }
  void bottom(){scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}
+ String id(){return thread.optString("id");}
+ java.util.List<JSONObject> cast(){
+  java.util.List<JSONObject> list=new java.util.ArrayList<>();list.add(person);
+  JSONArray extras=thread.optJSONArray("cast");
+  if(extras!=null)for(int i=0;i<extras.length()&&list.size()<3;i++){
+   JSONObject p=people.optJSONObject(extras.optInt(i,-1));if(p!=null&&!list.contains(p))list.add(p);
+  }
+  return list;
+ }
+ void searchDialog(EditText memo){
+  Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout body=line(false);pad(body,20,20);body.setBackgroundColor(bg);
+  add(body,txt("Поиск по этому чату",22,ink),0);
+  EditText query=field("Например, ключи или вчера",120);query.setSingleLine();add(body,query,14);
+  LinearLayout results=line(false);
+  TextView find=button("Найти",v->{
+   String words=query.getText().toString().trim();
+   if(words.isEmpty()){toast("Введи слово");return;}
+   v.setEnabled(false);results.removeAllViews();String key=id();
+   worker.execute(()->{
+    java.util.List<String[]> found;
+    try{found=history.byDate(key,words,Integer.MAX_VALUE,12,Recall.dayRange(words,System.currentTimeMillis()));}
+    catch(RuntimeException e){runOnUiThread(()->{v.setEnabled(true);toast("Ошибка поиска");});return;}
+    runOnUiThread(()->{
+     if(isDestroyed()||!d.isShowing())return;
+     v.setEnabled(true);
+     if(found.isEmpty())add(results,txt("Совпадений нет. Попробуй другое слово.",14,muted),14);
+     for(String[] pair:found){
+      add(results,txt(pair[2].isEmpty()?"Из прежней версии":pair[2],13,muted),18);
+      for(int i=0;i<2;i++){
+       String text=(i==0?"Игрок: ":"Ответ: ")+pair[i];
+       TextView hit=txt(text,15,ink);hit.setBackground(box(panel,14));pad(hit,12,10);
+       hit.setOnClickListener(t->{
+        String old=memo.getText().toString().trim();
+        String next=old.isEmpty()?text:old+"\n"+text;
+        if(next.length()>420){toast("В заметке не хватает места. Выдели и скопируй нужную часть.");return;}
+        memo.setText(next);d.dismiss();toast("Добавлено в заметку. Нажми «Сохранить».");
+       });hit.setTextIsSelectable(true);add(results,hit,6);
+      }
+     }
+    });
+   });
+  });
+  add(body,find,8);
+  add(body,txt("Нажми на реплику, чтобы добавить её в память этого чата.",14,muted),12);
+  ScrollView sc=new ScrollView(this);sc.addView(results);body.addView(sc,new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
+  add(body,button("Назад",v->d.dismiss()),8);d.setContentView(body);d.show();
+ }
+ void settings(){
+  if(busy)return;
+  Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout l=line(false);pad(l,20,20);l.setBackgroundColor(bg);ScrollView sc=new ScrollView(this);sc.addView(l);d.setContentView(sc);
+  add(l,txt("Память и роли",24,ink),0);
+  add(l,txt("Постоянные факты о персонаже • все его чаты",14,accent),16);
+  EditText profile=field("Например, у Сони есть кот Персик",300);
+  profile.setText(person.optString("facts"));add(l,profile,6);
+  add(l,txt("Что запомнить только в этом чате",14,accent),14);
+  EditText memo=field("События, отношения, обещания",420);
+  memo.setText(thread.optString("memo"));add(l,memo,6);
+  add(l,button("Найти в истории",v->searchDialog(memo)),8);
+  add(l,txt("Время сцены • оставь пустым для часов телефона",14,accent),14);
+  EditText clock=field("Например, пятница, 21:15",64);clock.setText(thread.optString("time"));add(l,clock,6);
+  add(l,txt("Вместе с "+person.optString("name")+" могут отвечать ещё двое",16,ink),20);
+  if(people.length()<2)add(l,txt("Создай ещё персонажей на главном экране.",14,muted),8);
+  CheckBox[] choices=new CheckBox[people.length()];
+  for(int i=0;i<people.length();i++){
+   JSONObject p=people.optJSONObject(i);if(p==person)continue;
+   CheckBox v=new CheckBox(this);v.setText(p.optString("name"));v.setTextColor(ink);
+   v.setChecked(cast().contains(p));choices[i]=v;add(l,v,5);
+  }
+  long kb=getDatabasePath("stories.db").length()/1024;
+  add(l,txt("В чате пар реплик: "+history.count(id())+". Поиск по словам включён. База всех историй на устройстве занимает "+kb+" КиБ.",14,muted),18);
+  add(l,button("Сохранить",v->{
+   JSONArray ids=new JSONArray();
+   java.util.Set<String> names=new java.util.HashSet<>();names.add(person.optString("name").toLowerCase(java.util.Locale.ROOT));
+   for(int i=0;i<choices.length;i++)if(choices[i]!=null&&choices[i].isChecked()){
+    if(!names.add(people.optJSONObject(i).optString("name").toLowerCase(java.util.Locale.ROOT))){toast("Выбери персонажей с разными именами");return;}
+    ids.put(i);
+   }
+   if(ids.length()>2){toast("Выбери до двух дополнительных персонажей");return;}
+   put(thread,"cast",ids);put(thread,"memo",memo.getText().toString().trim());
+   put(thread,"time",clock.getText().toString().trim());put(person,"facts",profile.getText().toString().trim());
+   if(save()){String draft=input.getText().toString();d.dismiss();open(person,thread);input.setText(draft);}
+  }),20);
+  add(l,button("Назад",v->d.dismiss()),10);d.show();
+ }
+ void page(int end){
+  feed.removeAllViews();
+  if(end>20)add(feed,button("← Раньше",v->page(end-20)),6);
+  add(feed,txt(person.optString("desc"),14,muted),10);
+  for(String[] pair:history.page(id(),end,20)){
+   if(!pair[2].isEmpty()){
+    TextView stamp=txt(pair[2],12,muted);stamp.setGravity(Gravity.CENTER);add(feed,stamp,13);
+   }
+   bubble(pair[0],true);bubble(pair[1],false);
+  }
+  int last=history.count(id());
+  if(end<last){
+   add(feed,button("Позже →",v->page(Math.min(last,end+20))),12);
+   add(feed,button("К новым сообщениям",v->page(last)),8);
+  }
+  bottom();
+ }
  void open(JSONObject p,JSONObject c){
   person=p;thread=c;screen(2,p.optString("name"));
-  JSONArray a=c.optJSONArray("messages");
-  add(feed,txt(p.optString("desc"),14,muted),10);
-  for(int i=0;i<a.length();i++)bubble(a.optString(i),i%2==0);
-  status=txt("piwa-mini  •  Офлайн",13,muted);add(root,status,6);
+  StringBuilder names=new StringBuilder();
+  for(JSONObject actor:cast()){
+   if(names.length()>0)names.append(" · ");names.append(actor.optString("name"));
+  }
+  TextView mem=txt("Память и роли  ›  "+names,15,accent);pad(mem,0,10);
+  mem.setOnClickListener(v->settings());root.addView(mem,1,new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT));
+  page(history.count(id()));
+  status=txt("piwa-nano  •  Офлайн",13,muted);add(root,status,6);
   LinearLayout row=line(true);input=field("Сообщение",550);input.setMaxLines(4);weight(row,input);
   send=button("↑",v->{if(busy){stop=true;return;}submit();});send.setContentDescription("Отправить или остановить");send.setTextSize(23);pad(send,0,0);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(50),dp(50));lp.leftMargin=dp(8);row.addView(send,lp);add(root,row,8);bottom();
  }
- String clean(String s){return s.replace("<|","‹|").replace("<think>","").replace("</think>","");}
- String format(JSONArray a,int first){
-  StringBuilder b=new StringBuilder("<|im_start|>system\n"+system+" "+clean(person.optString("name")+", "+person.optString("desc"))+"<|im_end|>\n");
-  for(int i=first;i<a.length();i++)b.append("<|im_start|>").append(i%2==0?"user":"assistant").append("\n").append(clean(a.optString(i))).append("<|im_end|>\n");
-  return b.append("<|im_start|>assistant\n<think>\n\n</think>\n\n").toString();
+ String prefix="";
+ int act(String file,String ask,java.util.List<JSONObject> actors)throws IOException{
+  String key=id();int total=history.count(key);
+  java.util.List<String[]> recent=history.page(key,total,8);
+  String scene=thread.optString("time");
+  long now=System.currentTimeMillis();
+  long[] range=scene.isEmpty()?Recall.dayRange(ask,now):null;
+  String recalled=history.recall(key,ask,total-recent.size(),range);
+  long last=recent.isEmpty()?0L:Long.parseLong(recent.get(recent.size()-1)[3]);
+  String clock=Recall.clock(now,last,scene);
+  final String timeInfo=clock;
+  if(Recall.timeQuery(ask))runOnUiThread(()->{
+   TextView stamp=txt(timeInfo,13,accent);pad(stamp,0,4);feed.addView(stamp,Math.max(0,feed.getChildCount()-1));
+  });
+  String memo=thread.optString("memo");
+  if(!memo.isEmpty())clock+="\nСюжет: "+memo;
+  java.util.List<String> names=new java.util.ArrayList<>();
+  for(JSONObject a:actors)names.add(a.optString("name"));
+  int speed=0;
+  for(JSONObject actor:actors){
+   if(stop)break;
+   String name=actor.optString("name");String[] info={name,actor.optString("desc"),actor.optString("facts")};
+   String preceding=prefix;
+   prefix+=actors.size()>1?name+": ":"";
+   String part="";
+   for(int attempt=0;attempt<2&&!stop;attempt++){
+    buffer=new ByteArrayOutputStream();
+    for(int skip=attempt==0?0:recent.size();skip<=recent.size()+1;skip++){
+     String input=Recall.scene(system,info,names,clock,recalled,recent,skip,ask,preceding);
+     speed=runModel(file,input.getBytes(StandardCharsets.UTF_8));
+     if(speed!=-2||stop)break;
+    }
+    String raw=new String(buffer.toByteArray(),StandardCharsets.UTF_8);
+    part=Recall.part(raw,names,name);
+    if(speed<0||stop||recent.isEmpty()||!Recall.duplicate(part,recent,preceding,name))break;
+   }
+   if(speed<0||part.isEmpty()){prefix=preceding;if(!stop&&speed>=0)speed=-5;break;}
+   prefix+=part+"\n";
+  }
+  return speed;
  }
+
  void submit(){
   String s=input.getText().toString().trim();if(s.isEmpty())return;
   input.setText("");busy=true;stop=false;send.setText("■");plus.setEnabled(false);
-  JSONArray a=thread.optJSONArray("messages");a.put(s);bubble(s,true);answer=bubble("…",false);bottom();
-  status.setText("Загрузка piwa-mini…");buffer=new ByteArrayOutputStream();
+  prefix="";page(history.count(id()));bubble(s,true);answer=bubble("…",false);bottom();
+  status.setText("Загрузка piwa-nano…");java.util.List<JSONObject> actors=cast();
   worker.execute(()->{
-   int rate=-1;String error="Не удалось запустить piwa-mini";
+   int rate=-1;String error="Не удалось запустить piwa-nano";
    try{
     System.loadLibrary("piwa");
     File dst=weights();
-    runOnUiThread(()->status.setText("piwa-mini  •  Читает контекст…"));
-    for(int first=Math.max(0,a.length()-21);first<a.length();first+=2){
-     rate=runModel(dst.getPath(),format(a,first).getBytes(StandardCharsets.UTF_8));
-     if(rate!=-2)break;
-    }
+    runOnUiThread(()->status.setText("piwa-nano  •  Читает контекст…"));
+    rate=act(dst.getPath(),s,actors);
     if(rate==-2)error="Сократи описание или сообщение";
-   }catch(RuntimeException e){error="Ошибка генерации";}
+    if(rate==-5)error="Пустая реплика персонажа";
+
+   }catch(IOException e){error="Ошибка чтения модели";}
+    catch(RuntimeException e){error="Ошибка генерации";}
     catch(UnsatisfiedLinkError e){error="Не удалось загрузить библиотеку ARM64";}
-   String reply=new String(buffer.toByteArray(),StandardCharsets.UTF_8).trim();
-   final String result=rate<0?error:stop?"Остановлено":reply.isEmpty()?"Пустой ответ. Попробуй ещё раз":"piwa-mini  •  "+rate+" ток/с";
+   String reply=prefix.trim();
+   boolean stored=false;
+   if(!reply.isEmpty()){
+    try{history.append(id(),s,reply);stored=true;}catch(RuntimeException e){error="Не удалось записать историю";rate=-1;}
+   }
+   final boolean saved=stored;
+   final String result=rate<0?error:stop?"Остановлено":reply.isEmpty()?"Пустой ответ. Попробуй ещё раз":"piwa-nano  •  "+rate+" ток/с";
    runOnUiThread(()->{
     if(isDestroyed())return;
-    if(reply.isEmpty()){a.remove(a.length()-1);input.setText(s);open(person,thread);}
-    else{answer.setText(reply);a.put(reply);save();}
+    if(reply.isEmpty()){open(person,thread);input.setText(s);}
+    else{answer.setText(reply);if(!saved)input.setText(s);}
     status.setText(result);busy=false;send.setText("↑");plus.setEnabled(true);bottom();
    });
   });
@@ -280,8 +435,8 @@ public class Main extends Activity {
   if(stop)return false;
   if(bytes.length>0){
    buffer.write(bytes,0,bytes.length);
-   String text=new String(buffer.toByteArray(),StandardCharsets.UTF_8);
-   if(!text.endsWith("\ufffd"))runOnUiThread(()->{answer.setText(text.trim());status.setText("piwa-mini  •  Печатает…");bottom();});
+   String text=prefix+new String(buffer.toByteArray(),StandardCharsets.UTF_8);
+   if(!text.endsWith("\ufffd"))runOnUiThread(()->{answer.setText(text.trim());status.setText("piwa-nano  •  Печатает…");bottom();});
   }
   return true;
  }

@@ -1,4 +1,4 @@
-name: Build and publish piwa-mini
+name: Build Piwa Chat 0.6 release assets
 on:
   workflow_dispatch:
   push:
@@ -26,12 +26,14 @@ jobs:
           for f in config.json tokenizer.json tokenizer_config.json model.safetensors; do
             curl -fsSL --retry 3 "https://huggingface.co/Qwen/Qwen3-0.6B/resolve/main/$f" -o "q/$f"
           done
-          PYTHONPATH=/tmp/llama.cpp-b6000/gguf-py python trial.py
-          echo '1e7337059cffb6b5499d878a17c0f77b1c91c5f8778e3df72644281b8541c331  piwa-mini.gguf' | sha256sum -c -
-          echo 'baf13afa257c682205049bea6cc2119d6edb1cc211c5d8173a3a66081f1cbed1  downloads/PiwaChat-0.3.apk' | sha256sum -c -
-      - name: Publish verified assets
+          PYTHONPATH=/tmp/llama.cpp-b6000/gguf-py python export06.py piwa-nano-0.6.gguf
+
+          echo 'a3a1ec3d80cc37ac2e4aa7713f5a2f078602e21e945f66d1ccc2bfa79b3b25e6  piwa-nano-0.6.gguf' | sha256sum -c -
+          echo '8dc0f2d2173edb894096ff6b0551fab504c9470517f50f2abc9782b3a34ea270  downloads/PiwaChat-0.6.apk' | sha256sum -c -
+      - name: Upload to versioned draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create model-v0.2 piwa-mini.gguf q/LICENSE NOTICE --title "piwa-mini 0.2" --notes "Qwen3-0.6B fine-tune, Q8_0, Apache-2.0" --latest=false
-          gh release create v0.3 downloads/PiwaChat-0.3.apk --title "Piwa Chat 0.3" --notes "Android 8+, ARM64. Скачайте APK и выберите «Скачать модель»."
+          set -euo pipefail
+          test "$(gh release view v0.6 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6 piwa-nano-0.6.gguf downloads/PiwaChat-0.6.apk q/LICENSE NOTICE corpus-license.txt --clobber

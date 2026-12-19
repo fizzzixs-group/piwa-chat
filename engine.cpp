@@ -24,6 +24,7 @@ static int generate(const string& path,const string& input,Callback write,unsign
 #endif
   ctx=llama_init_from_model(model,opt);
   if(!ctx)return -1;
+
  }
  auto v=llama_model_get_vocab(model);
  vector<llama_token> t(input.size()+16);
@@ -44,14 +45,16 @@ static int generate(const string& path,const string& input,Callback write,unsign
  }
  cache=t;
  auto s=llama_sampler_chain_init(llama_sampler_chain_default_params());
- llama_sampler_chain_add(s,llama_sampler_init_penalties(96,1.05f,0.03f,0));
+ const char *breaks[]={"\n"};
+ llama_sampler_chain_add(s,llama_sampler_init_dry(v,2048,1.4f,1.9f,5,512,breaks,1));
+ llama_sampler_chain_add(s,llama_sampler_init_penalties(96,1.02f,0.03f,0));
  llama_sampler_chain_add(s,llama_sampler_init_top_k(30));
  llama_sampler_chain_add(s,llama_sampler_init_top_p(.88f,1));
- llama_sampler_chain_add(s,llama_sampler_init_temp(.38f));
+ llama_sampler_chain_add(s,llama_sampler_init_temp(.30f));
  llama_sampler_chain_add(s,llama_sampler_init_dist(seed));
- for(int i=max(0,n-96);i<n;i++)llama_sampler_accept(s,t[i]);
+ for(int i=max(0,n-512);i<n;i++)llama_sampler_accept(s,t[i]);
  int count=0;
- for(int i=0;i<112;i++){
+ for(int i=0;i<72;i++){
    auto id=llama_sampler_sample(s,ctx,-1);
    if(llama_vocab_is_eog(v,id))break;
    char buf[1024];
@@ -87,7 +90,7 @@ int main(){
  string line;
  while(getline(cin,line)){
   replace(line.begin(),line.end(),'~','\n');
-  int speed=generate("piwa-mini.gguf",line,[](const char*p,int n,int){cout.write(p,n);return true;},42);
+  int speed=generate(getenv("GGUF")?getenv("GGUF"):"piwa-nano-0.6.gguf",line,[](const char*p,int n,int){cout.write(p,n);return true;},42);
   cout<<" ["<<speed<<"]"<<endl;
  }
 }
